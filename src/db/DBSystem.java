@@ -1,0 +1,387 @@
+package db;
+
+import model.KeyValue;
+import java.sql.*;
+import java.util.ArrayList;
+
+// Handles MySQL queries and table metadata
+public class DBSystem extends BaseConnection implements DatabaseOperations {
+    private static DBSystem instance = null;
+
+    private ArrayList<String> columnNames;
+    private ArrayList<String> columnTypes;
+    private ArrayList<String> columnNulls;
+    private ArrayList<String> columnExtras;
+
+    public DBSystem() {
+        super();
+        this.columnNames = new ArrayList<String>();
+        this.columnTypes = new ArrayList<String>();
+        this.columnNulls = new ArrayList<String>();
+        this.columnExtras = new ArrayList<String>();
+    }
+
+    public DBSystem(String ip, int port, String dbName, String tableName, String user, String password) {
+        super(ip, port, dbName, tableName, user, password);
+        this.columnNames = new ArrayList<String>();
+        this.columnTypes = new ArrayList<String>();
+        this.columnNulls = new ArrayList<String>();
+        this.columnExtras = new ArrayList<String>();
+    }
+
+    // Obtaining the singleton instance
+    public static DBSystem getInstance() {
+        if (instance == null) {
+            instance = new DBSystem();
+        }
+        return instance;
+    }
+
+    public ArrayList<String> getColumnNames() {
+        return columnNames;
+    }
+
+    public ArrayList<String> getColumnTypes() {
+        return columnTypes;
+    }
+
+    public ArrayList<String> getColumnNulls() {
+        return columnNulls;
+    }
+
+    public ArrayList<String> getColumnExtras() {
+        return columnExtras;
+    }
+
+    @Override
+    public String getUrl() {
+        return "jdbc:mysql://" + ip + ":" + port + "/" + dbName + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
+    }
+
+    // Lists all databases on the server
+    public ArrayList<String> getDatabases() {
+        ArrayList<String> list = new ArrayList<String>();
+        String query = "SHOW DATABASES";
+        try (
+                Connection con = DriverManager.getConnection(getServerUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            ResultSet rows = st.executeQuery();
+            while (rows.next()) {
+                list.add(rows.getString(1));
+            }
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return list;
+    }
+
+    // Lists all tables in the selected database
+    public ArrayList<String> getTables() {
+        ArrayList<String> list = new ArrayList<String>();
+        String query = "SHOW TABLES";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            ResultSet rows = st.executeQuery();
+            while (rows.next()) {
+                list.add(rows.getString(1));
+            }
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return list;
+    }
+
+    // Reads column names and types of the active table
+    @Override
+    public boolean loadStructure() {
+        columnNames.clear();
+        columnTypes.clear();
+        columnNulls.clear();
+        columnExtras.clear();
+        String query = "DESCRIBE `" + tableName + "`";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            ResultSet rows = st.executeQuery();
+            while (rows.next()) {
+                String field = rows.getString("Field");
+                String type = rows.getString("Type");
+                String isNull = rows.getString("Null");
+                String extra = rows.getString("Extra");
+                if (type == null) {
+                    type = "";
+                } else {
+                    type = type.toLowerCase();
+                }
+                if (isNull == null) {
+                    isNull = "";
+                }
+                if (extra == null) {
+                    extra = "";
+                }
+                columnNames.add(field);
+                columnTypes.add(type);
+                columnNulls.add(isNull);
+                columnExtras.add(extra);
+            }
+            if (columnNames.size() > 0) {
+                logAction("Opened table " + dbName + "." + tableName);
+                return true;
+            }
+            return false;
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            return false;
+        }
+    }
+
+    // Reads every row from a ResultSet into a list of lists
+    private ArrayList<ArrayList<String>> readRows(ResultSet rows) throws SQLException {
+        ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+        while (rows.next()) {
+            ArrayList<String> row = new ArrayList<String>();
+            for (int i = 0; i < columnNames.size(); i++) {
+                String val = rows.getString(columnNames.get(i));
+                if (val == null) {
+                    val = "NULL";
+                }
+                row.add(val);
+            }
+            result.add(row);
+        }
+        return result;
+    }
+
+    @Override
+    public ArrayList<ArrayList<String>> getAllRecords() {
+        ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+        String query = "SELECT * FROM `" + tableName + "`";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            ResultSet rows = st.executeQuery();
+            result = readRows(rows);
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return result;
+    }
+
+    // Binds already-typed values into PreparedStatement
+    private void setParam(PreparedStatement st, int index, Object val) throws SQLException {
+        if (val instanceof Integer) {
+            st.setInt(index, (Integer) val);
+        } else if (val instanceof Double) {
+            st.setDouble(index, (Double) val);
+        } else if (val instanceof String) {
+            st.setString(index, (String) val);
+        } else {
+            st.setObject(index, val);
+        }
+    }
+
+    private String extractOperator(String text) {
+        String s = text.trim();
+        if (s.startsWith(">=")) {
+            return ">=";
+        } else if (s.startsWith("<=")) {
+            return "<=";
+        } else if (s.startsWith("!=")) {
+            return "!=";
+        } else if (s.startsWith("<>")) {
+            return "<>";
+        } else if (s.startsWith(">")) {
+            return ">";
+        } else if (s.startsWith("<")) {
+            return "<";
+        } else if (s.startsWith("=")) {
+            return "=";
+        }
+        return "=";
+    }
+
+    private String extractValuePart(String text) {
+        String s = text.trim();
+        if (s.startsWith(">=") || s.startsWith("<=") || s.startsWith("!=") || s.startsWith("<>")) {
+            return s.substring(2).trim();
+        } else if (s.startsWith(">") || s.startsWith("<") || s.startsWith("=")) {
+            return s.substring(1).trim();
+        }
+        return s;
+    }
+
+    private void setConditionParam(PreparedStatement st, int index, String colName, String valPart) throws SQLException {
+        String type = "";
+        for (int i = 0; i < columnNames.size(); i++) {
+            if (columnNames.get(i).equals(colName)) {
+                type = columnTypes.get(i);
+                break;
+            }
+        }
+        if (type.contains("int")) {
+            st.setInt(index, Integer.parseInt(valPart));
+        } else if (type.contains("double") || type.contains("float") || type.contains("decimal") || type.contains("numeric") || type.contains("real")) {
+            st.setDouble(index, Double.parseDouble(valPart));
+        } else {
+            st.setString(index, valPart);
+        }
+    }
+
+    // Adds a new record using validated KeyValue pairs
+    @Override
+    public int addRecord(KeyValue[] data) {
+        String cols = "";
+        String placeholders = "";
+        for (int i = 0; i < data.length; i++) {
+            if (i > 0) {
+                cols = cols + ", ";
+                placeholders = placeholders + ", ";
+            }
+            cols = cols + "`" + data[i].getKey() + "`";
+            placeholders = placeholders + "?";
+        }
+        String query = "INSERT INTO `" + tableName + "` (" + cols + ") VALUES (" + placeholders + ")";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            for (int i = 0; i < data.length; i++) {
+                setParam(st, i + 1, data[i].getValue());
+            }
+            int rows = st.executeUpdate();
+            logAction("Added record to " + tableName + " (" + rows + " row)");
+            return rows;
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            return -1;
+        }
+    }
+
+    // Deletes records matching one key-value pair
+    @Override
+    public int deleteRecord(KeyValue[] data) {
+        String query = "DELETE FROM `" + tableName + "` WHERE `" + data[0].getKey() + "` = ?";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            setParam(st, 1, data[0].getValue());
+            int rowsDeleted = st.executeUpdate();
+            logAction("Deleted by " + data[0].getKey() + " from " + tableName + " (" + rowsDeleted + " rows)");
+            return rowsDeleted;
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            return -1;
+        }
+    }
+
+    // Deletes records matching multiple comparison conditions
+    @Override
+    public int deleteMultipleRecords(KeyValue[] data) {
+        String whereClause = "";
+        for (int i = 0; i < data.length; i++) {
+            String rawCond = String.valueOf(data[i].getValue());
+            String op = extractOperator(rawCond);
+            if (i > 0) {
+                whereClause = whereClause + " AND ";
+            }
+            whereClause = whereClause + "`" + data[i].getKey() + "` " + op + " ?";
+        }
+        String query = "DELETE FROM `" + tableName + "` WHERE " + whereClause;
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            for (int i = 0; i < data.length; i++) {
+                String rawCond = String.valueOf(data[i].getValue());
+                String valPart = extractValuePart(rawCond);
+                setConditionParam(st, i + 1, data[i].getKey(), valPart);
+            }
+            int rowsDeleted = st.executeUpdate();
+            logAction("Deleted multiple from " + tableName + " (" + rowsDeleted + " rows)");
+            return rowsDeleted;
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            return -1;
+        }
+    }
+
+    // Sorts records by one column using ascd or dscd
+    @Override
+    public ArrayList<ArrayList<String>> sortRecords(KeyValue[] data) {
+        ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+        String dirInput = String.valueOf(data[0].getValue());
+        String orderDir = "ASC";
+        if (dirInput.equalsIgnoreCase("dscd")) {
+            orderDir = "DESC";
+        }
+        String query = "SELECT * FROM `" + tableName + "` ORDER BY `" + data[0].getKey() + "` " + orderDir;
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            ResultSet rows = st.executeQuery();
+            result = readRows(rows);
+            logAction("Sorted " + tableName + " by " + data[0].getKey() + " " + orderDir);
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return result;
+    }
+
+    // Searches records matching one key-value pair
+    @Override
+    public ArrayList<ArrayList<String>> searchRecord(KeyValue[] data) {
+        ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+        String query = "SELECT * FROM `" + tableName + "` WHERE `" + data[0].getKey() + "` = ?";
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            setParam(st, 1, data[0].getValue());
+            ResultSet rows = st.executeQuery();
+            result = readRows(rows);
+            logAction("Searched " + tableName + " by " + data[0].getKey() + " (" + result.size() + " found)");
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return result;
+    }
+
+    // Searches records matching multiple comparison conditions
+    @Override
+    public ArrayList<ArrayList<String>> searchMultipleRecords(KeyValue[] data) {
+        ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+        String whereClause = "";
+        for (int i = 0; i < data.length; i++) {
+            String rawCond = String.valueOf(data[i].getValue());
+            String op = extractOperator(rawCond);
+            if (i > 0) {
+                whereClause = whereClause + " AND ";
+            }
+            whereClause = whereClause + "`" + data[i].getKey() + "` " + op + " ?";
+        }
+        String query = "SELECT * FROM `" + tableName + "` WHERE " + whereClause;
+        try (
+                Connection con = DriverManager.getConnection(getUrl(), user, password);
+                PreparedStatement st = con.prepareStatement(query);
+        ) {
+            for (int i = 0; i < data.length; i++) {
+                String rawCond = String.valueOf(data[i].getValue());
+                String valPart = extractValuePart(rawCond);
+                setConditionParam(st, i + 1, data[i].getKey(), valPart);
+            }
+            ResultSet rows = st.executeQuery();
+            result = readRows(rows);
+            logAction("Searched " + tableName + " with conditions (" + result.size() + " found)");
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+        }
+        return result;
+    }
+}
