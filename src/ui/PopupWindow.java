@@ -1,295 +1,689 @@
 package ui;
 
 import db.DBSystem;
-import javafx.application.Application;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.RadioButton;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import model.KeyValue;
+import model.ValidationException;
 import java.util.ArrayList;
+import javafx.scene.control.Alert;
 
-// Main JavaFX window for the database editor
-public class Main extends Application {
-    private DBSystem db = DBSystem.getInstance();
-    private Label statusDot;
-    private Label statusLabel;
-    private Label messageLabel;
-    private Label countLabel;
-    private GridPane tableGrid;
+// Base class for all popup dialog windows
+public abstract class PopupWindow {
+    protected Stage stage;
+    protected Main mainApp;
+    protected DBSystem db;
+    protected Label errorLabel;
+    private int width;
+    private int height;
+
+    public PopupWindow(Main mainApp, DBSystem db, String title, int width, int height) {
+        this.mainApp = mainApp;
+        this.db = db;
+        this.width = width;
+        this.height = height;
+        this.stage = new Stage();
+        this.stage.setTitle(title);
+        this.errorLabel = new Label("");
+        this.errorLabel.setStyle("-fx-text-fill: red;");
+    }
+
+    protected abstract VBox buildContent();
+
+    // Displays the popup window
+    public void open() {
+        VBox root = buildContent();
+        Scene scene = new Scene(root, width, height);
+        stage.setScene(scene);
+        stage.show();
+    }
+
+
+    protected void showInfo(String header, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Database Editor");
+        alert.setHeaderText(header);
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+}
+
+// Window for entering connection info and choosing a database and table
+class ConnectWindow extends PopupWindow {
+    public ConnectWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Open Database", 600, 310);
+    }
 
     @Override
-    public void start(Stage primaryStage) {
-        VBox root = new VBox(6);
-        root.setPadding(new Insets(8));
-        root.setStyle("-fx-background-color: #f0f0f0;");
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
 
-        statusDot = new Label("\u25CF");
-        statusDot.setStyle("-fx-text-fill: #cc3333; -fx-font-size: 13px;");
-        statusLabel = new Label("Not connected");
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
 
-        HBox statusBar = new HBox(6);
-        statusBar.setAlignment(Pos.CENTER_LEFT);
-        statusBar.setPadding(new Insets(4, 8, 4, 8));
-        statusBar.setStyle("-fx-background-color: #e4e4e4; -fx-border-color: #b8b8b8;");
-        statusBar.getChildren().addAll(statusDot, statusLabel);
+        TextField ipField = new TextField(db.getIp());
+        TextField portField = new TextField(String.valueOf(db.getPort()));
+        TextField userField = new TextField(db.getUser());
+        TextField passField = new TextField(db.getPassword());
+        TextField dbField = new TextField(db.getDbName());
+        TextField tableField = new TextField(db.getTableName());
 
-        Button openDbBtn = makeButton("\u25A3", "#3b6ea5", "Open Database");
-        Button showAllBtn = makeButton("\u21BB", "#2c6db8", "Show All");
-        Button addBtn = makeButton("+", "#2e8b57", "Add Record");
-        Button deleteOneBtn = makeButton("\u2716", "#cc3333", "Delete (1 Field)");
-        Button deleteManyBtn = makeButton("\u2716\u2716", "#b22222", "Delete (Conditions)");
-        Button sortBtn = makeButton("\u21C5", "#3b6ea5", "Sort");
-        Button searchOneBtn = makeButton("\u2315", "#3b6ea5", "Search (1 Field)");
-        Button searchManyBtn = makeButton("\u2315", "#2c6db8", "Search (Conditions)");
+        ChoiceBox<String> dbBox = new ChoiceBox<String>();
+        ChoiceBox<String> tableBox = new ChoiceBox<String>();
+        Button loadDbsBtn = new Button("Load Databases");
+        Button loadTablesBtn = new Button("Load Tables");
+        Button openBtn = new Button("Open");
 
-        HBox row1 = new HBox(6);
-        row1.getChildren().addAll(openDbBtn);
-
-        HBox row2 = new HBox(6);
-        row2.getChildren().addAll(showAllBtn, addBtn, deleteOneBtn, deleteManyBtn, sortBtn, searchOneBtn, searchManyBtn);
-
-        tableGrid = new GridPane();
-        ScrollPane scrollPane = new ScrollPane(tableGrid);
-        scrollPane.setFitToWidth(true);
-        scrollPane.setStyle("-fx-background-color: white; -fx-border-color: #a0a0a0;");
-        VBox.setVgrow(scrollPane, Priority.ALWAYS);
-
-        messageLabel = new Label("");
-        messageLabel.setMaxWidth(Double.MAX_VALUE);
-        messageLabel.setStyle("-fx-background-color: #e9e9e9; -fx-border-color: #b8b8b8; -fx-padding: 3 8 3 8;");
-        HBox.setHgrow(messageLabel, Priority.ALWAYS);
-
-        countLabel = new Label("0 records");
-        countLabel.setMinWidth(95);
-        countLabel.setAlignment(Pos.CENTER);
-        countLabel.setStyle("-fx-background-color: #e9e9e9; -fx-border-color: #b8b8b8; -fx-padding: 3 8 3 8;");
-
-        HBox bottomBar = new HBox(4);
-        bottomBar.getChildren().addAll(messageLabel, countLabel);
-
-        openDbBtn.setOnAction(e -> {
-            openPopup(new ConnectWindow(this, db), false);
+        dbBox.setOnAction(e -> {
+            if (dbBox.getValue() != null) {
+                dbField.setText(dbBox.getValue());
+            }
         });
 
-        showAllBtn.setOnAction(e -> {
-            if (!isConnected()) {
-                messageLabel.setText("Please open a database first.");
+        tableBox.setOnAction(e -> {
+            if (tableBox.getValue() != null) {
+                tableField.setText(tableBox.getValue());
+            }
+        });
+
+        loadDbsBtn.setOnAction(e -> {
+            try {
+                String ip = ipField.getText().trim();
+                String user = userField.getText().trim();
+                InputValidator.validateRequired(ip, "IP");
+                InputValidator.validateRequired(user, "User");
+                int port = InputValidator.validatePort(portField.getText());
+                DBSystem temp = new DBSystem(ip, port, "", "", user, passField.getText());
+                ArrayList<String> dbs = temp.getDatabases();
+                if (dbs.size() == 0) {
+                    errorLabel.setText("Could not load databases. Check connection.");
+                    return;
+                }
+                dbBox.getItems().clear();
+                for (int i = 0; i < dbs.size(); i++) {
+                    dbBox.getItems().add(dbs.get(i));
+                }
+                errorLabel.setText("Loaded " + dbs.size() + " databases.");
+            } catch (ValidationException ex) {
+                errorLabel.setText(ex.getMessage());
+            }
+        });
+
+        loadTablesBtn.setOnAction(e -> {
+            try {
+                String ip = ipField.getText().trim();
+                String user = userField.getText().trim();
+                String dbName = dbField.getText().trim();
+                InputValidator.validateRequired(ip, "IP");
+                InputValidator.validateRequired(user, "User");
+                InputValidator.validateRequired(dbName, "Database");
+                int port = InputValidator.validatePort(portField.getText());
+                DBSystem temp = new DBSystem(ip, port, dbName, "", user, passField.getText());
+                ArrayList<String> tables = temp.getTables();
+                if (tables.size() == 0) {
+                    errorLabel.setText("No tables found or cannot connect.");
+                    return;
+                }
+                tableBox.getItems().clear();
+                for (int i = 0; i < tables.size(); i++) {
+                    tableBox.getItems().add(tables.get(i));
+                }
+                errorLabel.setText("Loaded " + tables.size() + " tables.");
+            } catch (ValidationException ex) {
+                errorLabel.setText(ex.getMessage());
+            }
+        });
+
+        openBtn.setOnAction(e -> {
+            validateAndConnect(ipField, portField, userField, passField, dbField, tableField);
+        });
+
+        grid.add(new Label("IP:"), 0, 0);
+        grid.add(ipField, 1, 0);
+        grid.add(new Label("Port:"), 0, 1);
+        grid.add(portField, 1, 1);
+        grid.add(new Label("User:"), 0, 2);
+        grid.add(userField, 1, 2);
+        grid.add(new Label("Password:"), 0, 3);
+        grid.add(passField, 1, 3);
+        grid.add(new Label("Database:"), 0, 4);
+        grid.add(dbField, 1, 4);
+        grid.add(loadDbsBtn, 2, 4);
+        grid.add(dbBox, 3, 4);
+        grid.add(new Label("Table:"), 0, 5);
+        grid.add(tableField, 1, 5);
+        grid.add(loadTablesBtn, 2, 5);
+        grid.add(tableBox, 3, 5);
+
+        root.getChildren().addAll(grid, openBtn, errorLabel);
+        return root;
+    }
+
+    private void validateAndConnect(TextField ipField, TextField portField, TextField userField, TextField passField, TextField dbField, TextField tableField) {
+        try {
+            String ip = ipField.getText().trim();
+            String user = userField.getText().trim();
+            String dbName = dbField.getText().trim();
+            String tableName = tableField.getText().trim();
+            InputValidator.validateRequired(ip, "IP");
+            InputValidator.validateRequired(user, "User");
+            InputValidator.validateRequired(dbName, "Database");
+            InputValidator.validateRequired(tableName, "Table");
+            int port = InputValidator.validatePort(portField.getText());
+
+            db.setIp(ip);
+            db.setPort(port);
+            db.setUser(user);
+            db.setPassword(passField.getText());
+            db.setDbName(dbName);
+            db.setTableName(tableName);
+
+            if (!db.loadStructure()) {
+                errorLabel.setText("Failed to connect or load table structure.");
                 return;
             }
-            refreshAllRecords("Showing all records.");
-        });
-
-        addBtn.setOnAction(e -> {
-            openPopup(new AddRecordWindow(this, db), true);
-        });
-
-        deleteOneBtn.setOnAction(e -> {
-            openPopup(new DeleteSingleWindow(this, db), true);
-        });
-
-        deleteManyBtn.setOnAction(e -> {
-            openPopup(new DeleteMultipleWindow(this, db), true);
-        });
-
-        sortBtn.setOnAction(e -> {
-            openPopup(new SortWindow(this, db), true);
-        });
-
-        searchOneBtn.setOnAction(e -> {
-            openPopup(new SearchSingleWindow(this, db), true);
-        });
-
-        searchManyBtn.setOnAction(e -> {
-            openPopup(new SearchMultipleWindow(this, db), true);
-        });
-
-        root.getChildren().addAll(statusBar, row1, row2, scrollPane, bottomBar);
-
-        if (db.loadStructure()) {
-            onDatabaseOpened();
-        } else {
-            statusDot.setStyle("-fx-text-fill: #cc3333; -fx-font-size: 13px;");
-            statusLabel.setText("Not connected");
-            messageLabel.setText("Not connected. Click 'Open Database' to connect.");
+            mainApp.onDatabaseOpened();
+            stage.close();
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
         }
+    }
+}
 
-        Scene scene = new Scene(root, 860, 560);
-        primaryStage.setScene(scene);
-        primaryStage.setTitle("Database Editor");
-        primaryStage.show();
+// Window for adding a new record based on table columns
+class AddRecordWindow extends PopupWindow {
+    public AddRecordWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Add Record", 430, 360);
     }
 
-    // Creates a desktop-style toolbar button with a colored symbol
-    private Button makeButton(String symbol, String color, String text) {
-        Label icon = new Label(symbol);
-        icon.setStyle("-fx-text-fill: " + color + "; -fx-font-weight: bold; -fx-font-size: 13px;");
-        Button btn = new Button(text, icon);
-        btn.setStyle("-fx-background-color: linear-gradient(to bottom, #ffffff, #e6e6e6); -fx-border-color: #adadad; -fx-border-radius: 3; -fx-background-radius: 3; -fx-padding: 4 9 4 9;");
-        return btn;
-    }
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
 
-    private boolean isConnected() {
-        return db.getColumnNames().size() > 0;
-    }
-
-    // Opens any PopupWindow polymorphically
-    private void openPopup(PopupWindow window, boolean requireConnection) {
-        if (requireConnection && !isConnected()) {
-            messageLabel.setText("Please open a database first.");
-            return;
-        }
-        window.open();
-    }
-
-    // Updates status and loads all rows after connecting
-    public void onDatabaseOpened() {
-        statusDot.setStyle("-fx-text-fill: #28a745; -fx-font-size: 13px;");
-        statusLabel.setText("Connected: " + db.getIp() + ":" + db.getPort() + " / " + db.getDbName() + " / " + db.getTableName());
-        refreshAllRecords("Loaded records.");
-    }
-
-
-    public void refreshAllRecords(String msg) {
-        ArrayList<ArrayList<String>> rows = db.getAllRecords();
-
-        if (db.getLastErrorMessage() != null) {
-            tableGrid.getChildren().clear();
-            tableGrid.getColumnConstraints().clear();
-
-            messageLabel.setText(
-                "Could not load records. Check the database connection."
-            );
-
-            countLabel.setText("Unavailable");
-            return;
-        }
-
-        displayRows(rows, msg);
-    }
-
-
-    // Draws headers, data rows, and striped filler rows inside the table grid
-    public void displayRows(ArrayList<ArrayList<String>> rows, String msg) {
-        tableGrid.getChildren().clear();
-        tableGrid.getColumnConstraints().clear();
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
 
         ArrayList<String> colNames = db.getColumnNames();
         ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<TextField> fields = new ArrayList<TextField>();
 
-        // No table is selected or loaded.
-        if (colNames.size() == 0) {
-            messageLabel.setText("No table is selected.");
-            countLabel.setText("0 records");
-            return;
+        for (int i = 0; i < colNames.size(); i++) {
+            Label lbl = new Label(colNames.get(i) + " (" + colTypes.get(i) + "):");
+            TextField tf = new TextField();
+            fields.add(tf);
+            grid.add(lbl, 0, i);
+            grid.add(tf, 1, i);
         }
 
-        // Create column headers.
-        for (int c = 0; c < colNames.size(); c++) {
-            ColumnConstraints cc = new ColumnConstraints();
-            cc.setPercentWidth(100.0 / colNames.size());
-            cc.setHgrow(Priority.ALWAYS);
-            tableGrid.getColumnConstraints().add(cc);
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setPrefHeight(260);
 
-            Label header = new Label(colNames.get(c));
-            header.setAlignment(Pos.CENTER);
-            header.setMaxWidth(Double.MAX_VALUE);
-            header.setStyle(
-                "-fx-background-color: linear-gradient(to bottom, #f4f4f4, #dcdcdc);"
-                + "-fx-border-color: #b8b8b8;"
-                + "-fx-border-width: 0 1 1 0;"
-                + "-fx-padding: 5 8 5 8;"
-                + "-fx-font-weight: bold;"
-            );
+        Button addRecordBtn = new Button("Add record");
+        addRecordBtn.setOnAction(e -> {
+            validateAndAdd(fields);
+        });
 
-            tableGrid.add(header, c, 0);
-        }
+        root.getChildren().addAll(scroll, addRecordBtn, errorLabel);
+        return root;
+    }
 
-        int recordCount = (rows == null) ? 0 : rows.size();
+    private void validateAndAdd(ArrayList<TextField> fields) {
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<String> colNulls = db.getColumnNulls();
+        ArrayList<String> colExtras = db.getColumnExtras();
 
-        // Handle an empty result.
-        if (recordCount == 0) {
-            Label emptyState = new Label("No records found.");
-            emptyState.setAlignment(Pos.CENTER);
-            emptyState.setMaxWidth(Double.MAX_VALUE);
-            emptyState.setMinHeight(48);
-            emptyState.setStyle(
-                "-fx-text-fill: #666666;"
-                + "-fx-font-size: 14px;"
-                + "-fx-font-style: italic;"
-                + "-fx-background-color: #ffffff;"
-                + "-fx-border-color: #dce3ea;"
-                + "-fx-padding: 12;"
-            );
+        ArrayList<KeyValue> pairs = new ArrayList<KeyValue>();
+        try {
+            for (int i = 0; i < colNames.size(); i++) {
+                String colName = colNames.get(i);
+                String colType = colTypes.get(i);
+                String colNull = colNulls.get(i);
+                String colExtra = colExtras.get(i);
+                String rawText = fields.get(i).getText();
 
-            // Display the message across all table columns.
-            tableGrid.add(emptyState, 0, 1, colNames.size(), 1);
-
-            messageLabel.setText(
-                msg == null || msg.trim().isEmpty()
-                    ? "No records found."
-                    : msg
-            );
-
-            countLabel.setText("0 records");
-            return;
-        }
-
-        // Display records and additional empty rows for consistent layout.
-        int totalRows = Math.max(14, recordCount);
-
-        for (int r = 0; r < totalRows; r++) {
-            String rowBg = (r % 2 == 0) ? "#ffffff" : "#edf4fc";
-
-            for (int c = 0; c < colNames.size(); c++) {
-                String val = "";
-
-                if (r < recordCount) {
-                    val = rows.get(r).get(c);
+                if (rawText.trim().isEmpty()) {
+                    if (colExtra.contains("auto_increment") || colNull.equalsIgnoreCase("YES")) {
+                        continue;
+                    } else {
+                        throw new ValidationException("Field '" + colName + "' cannot be empty.");
+                    }
                 }
 
-                Label cell = new Label(val);
-                String colType = colTypes.get(c);
-
-                if (InputValidator.isIntType(colType)
-                        || InputValidator.isDoubleType(colType)) {
-                    cell.setAlignment(Pos.CENTER_RIGHT);
-                } else {
-                    cell.setAlignment(Pos.CENTER_LEFT);
-                }
-
-                cell.setMaxWidth(Double.MAX_VALUE);
-                cell.setMinHeight(24);
-                cell.setStyle(
-                    "-fx-background-color: " + rowBg + ";"
-                    + "-fx-border-color: #dce3ea;"
-                    + "-fx-border-width: 0 1 1 0;"
-                    + "-fx-padding: 3 8 3 8;"
-                );
-
-                tableGrid.add(cell, c, r + 1);
+                Object typedVal = InputValidator.validateAndConvert(rawText, colName, colType);
+                pairs.add(new KeyValue(colName, typedVal));
             }
+            if (pairs.size() == 0) {
+                throw new ValidationException("Please fill in at least one field.");
+            }
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+            return;
         }
 
-        messageLabel.setText(msg == null ? "" : msg);
+        KeyValue[] data = new KeyValue[pairs.size()];
+        for (int i = 0; i < pairs.size(); i++) {
+            data[i] = pairs.get(i);
+        }
 
-        if (recordCount == 1) {
-            countLabel.setText("1 record");
+        int res = db.addRecord(data);
+        if (res >= 0) {
+            mainApp.refreshAllRecords("Record added.");
+            stage.close();
         } else {
-            countLabel.setText(recordCount + " records");
+            errorLabel.setText("Database error while adding record (check duplicate key or constraints).");
         }
+    }
+}
+
+// Abstract base window for single-field delete and search
+abstract class SingleFieldWindow extends PopupWindow {
+    private String buttonText;
+
+    public SingleFieldWindow(Main mainApp, DBSystem db, String title, String buttonText) {
+        super(mainApp, db, title, 360, 200);
+        this.buttonText = buttonText;
+    }
+
+    protected abstract void executeAction(KeyValue[] data);
+
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+
+        ChoiceBox<String> colBox = new ChoiceBox<String>();
+        ArrayList<String> colNames = db.getColumnNames();
+        for (int i = 0; i < colNames.size(); i++) {
+            colBox.getItems().add(colNames.get(i));
+        }
+        if (colNames.size() > 0) {
+            colBox.setValue(colNames.get(0));
+        }
+
+        TextField valField = new TextField();
+        Button actionBtn = new Button(buttonText);
+
+        actionBtn.setOnAction(e -> {
+            validateAndExecute(colBox, valField);
+        });
+
+        grid.add(new Label("Field:"), 0, 0);
+        grid.add(colBox, 1, 0);
+        grid.add(new Label("Value:"), 0, 1);
+        grid.add(valField, 1, 1);
+
+        root.getChildren().addAll(grid, actionBtn, errorLabel);
+        return root;
+    }
+
+    private void validateAndExecute(ChoiceBox<String> colBox, TextField valField) {
+        try {
+            String colName = colBox.getValue();
+            InputValidator.validateRequired(colName, "Column");
+            String rawText = valField.getText();
+            InputValidator.validateRequired(rawText, "Value");
+            String colType = InputValidator.findColumnType(db, colName);
+            Object typedVal = InputValidator.validateAndConvert(rawText, colName, colType);
+            KeyValue[] data = new KeyValue[1];
+            data[0] = new KeyValue(colName, typedVal);
+            executeAction(data);
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+        }
+    }
+}
+
+// Window for deleting records by one field
+class DeleteSingleWindow extends SingleFieldWindow {
+    public DeleteSingleWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Delete Record", "Delete");
     }
 
 
+    @Override
+    protected void executeAction(KeyValue[] data) {
+        int deleted = db.deleteRecord(data);
 
-    public static void main(String[] args) {
-        launch(args);
+        if (deleted > 0) {
+            mainApp.refreshAllRecords(
+                "Successfully deleted " + deleted + " record(s)."
+            );
+
+        } else if (deleted == 0) {
+            mainApp.refreshAllRecords(
+                "No matching record found. Nothing was deleted."
+            );
+
+            showInfo(
+                "No records deleted",
+                "No record matched the specified condition."
+            );
+
+        } else {
+            errorLabel.setText(
+                "Database error while deleting records."
+            );
+            return;
+        }
+
+        stage.close();
+    }
+
+}
+
+// Window for searching records by one field
+class SearchSingleWindow extends SingleFieldWindow {
+    public SearchSingleWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Search Record", "Search");
+    }
+
+
+    @Override
+    protected void executeAction(KeyValue[] data) {
+        ArrayList<ArrayList<String>> rows = db.searchRecord(data);
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(rows, "No matching records found.");
+
+            showInfo(
+                "No records found",
+                "No record matched " + data[0].getKey()
+                    + " = " + data[0].getValue() + "."
+            );
+        } else {
+            mainApp.displayRows(
+                rows,
+                "Found " + rows.size() + " matching records."
+            );
+        }
+
+        stage.close();
+    }
+
+}
+
+// Abstract base window for multi-condition delete and search
+abstract class ConditionWindow extends PopupWindow {
+    private String infoText;
+    private String buttonText;
+
+    public ConditionWindow(Main mainApp, DBSystem db, String title, String infoText, String buttonText) {
+        super(mainApp, db, title, 500, 380);
+        this.infoText = infoText;
+        this.buttonText = buttonText;
+    }
+
+    protected abstract void executeAction(KeyValue[] data);
+
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
+
+        Label infoLabel = new Label(infoText);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<ChoiceBox<String>> opBoxes = new ArrayList<ChoiceBox<String>>();
+        ArrayList<TextField> fields = new ArrayList<TextField>();
+
+        for (int i = 0; i < colNames.size(); i++) {
+            Label lbl = new Label(colNames.get(i) + " (" + colTypes.get(i) + ")");
+            ChoiceBox<String> opBox = new ChoiceBox<String>();
+            opBox.getItems().addAll("=", "<", ">", "<=", ">=", "!=");
+            opBox.setValue("=");
+            TextField tf = new TextField();
+            opBoxes.add(opBox);
+            fields.add(tf);
+            grid.add(lbl, 0, i);
+            grid.add(opBox, 1, i);
+            grid.add(tf, 2, i);
+        }
+
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setPrefHeight(250);
+
+        Button actionBtn = new Button(buttonText);
+        actionBtn.setOnAction(e -> {
+            validateAndExecute(opBoxes, fields);
+        });
+
+        root.getChildren().addAll(infoLabel, scroll, actionBtn, errorLabel);
+        return root;
+    }
+
+    private void validateAndExecute(ArrayList<ChoiceBox<String>> opBoxes, ArrayList<TextField> fields) {
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<KeyValue> pairs = new ArrayList<KeyValue>();
+
+        try {
+            for (int i = 0; i < colNames.size(); i++) {
+                String rawText = fields.get(i).getText().trim();
+                if (rawText.isEmpty()) {
+                    continue;
+                }
+                String colName = colNames.get(i);
+                String colType = colTypes.get(i);
+                String chosenOp = opBoxes.get(i).getValue();
+                String formatted = InputValidator.validateAndFormatCondition(rawText, chosenOp, colName, colType);
+                pairs.add(new KeyValue(colName, formatted));
+            }
+            if (pairs.size() == 0) {
+                throw new ValidationException("Please enter at least one condition.");
+            }
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+            return;
+        }
+
+        KeyValue[] data = new KeyValue[pairs.size()];
+        for (int i = 0; i < pairs.size(); i++) {
+            data[i] = pairs.get(i);
+        }
+        executeAction(data);
+    }
+}
+
+// Window for deleting records using multiple conditions
+class DeleteMultipleWindow extends ConditionWindow {
+    public DeleteMultipleWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Delete by Conditions", "Enter conditions for one or more fields (e.g. <18, >182) or choose operator:", "Delete Matching");
+    }
+
+    @Override
+    protected void executeAction(KeyValue[] data) {
+        int deleted = db.deleteMultipleRecords(data);
+
+        if (deleted > 0) {
+            mainApp.refreshAllRecords(
+                "Successfully deleted " + deleted + " record(s)."
+            );
+
+        } else if (deleted == 0) {
+            mainApp.refreshAllRecords(
+                "No records matched the conditions. Nothing was deleted."
+            );
+
+            showInfo(
+                "No records deleted",
+                "No records matched all the selected conditions."
+            );
+
+        } else {
+            errorLabel.setText(
+                "Database error while deleting records."
+            );
+            return;
+        }
+
+        stage.close();
+    }
+
+}
+
+// Window for searching records using multiple conditions
+class SearchMultipleWindow extends ConditionWindow {
+    public SearchMultipleWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Search by Conditions", "Enter conditions for one or more fields (e.g. >100, <18) or choose operator:", "Search Matching");
+    }
+
+
+    @Override
+    protected void executeAction(KeyValue[] data) {
+        ArrayList<ArrayList<String>> rows =
+                db.searchMultipleRecords(data);
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(
+                rows,
+                "No records matched the selected conditions."
+            );
+
+            showInfo(
+                "No records found",
+                "No records matched all the selected conditions."
+            );
+        } else {
+            mainApp.displayRows(
+                rows,
+                "Found " + rows.size() + " matching records."
+            );
+        }
+
+        stage.close();
+    }
+
+}
+
+// Window for sorting records by one column
+class SortWindow extends PopupWindow {
+    public SortWindow(Main mainApp, DBSystem db) {
+        super(mainApp, db, "Sort Records", 340, 220);
+    }
+
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+
+        ChoiceBox<String> colBox = new ChoiceBox<String>();
+        ArrayList<String> colNames = db.getColumnNames();
+        for (int i = 0; i < colNames.size(); i++) {
+            colBox.getItems().add(colNames.get(i));
+        }
+        if (colNames.size() > 0) {
+            colBox.setValue(colNames.get(0));
+        }
+
+        RadioButton ascBtn = new RadioButton("Ascending");
+        RadioButton descBtn = new RadioButton("Descending");
+        ToggleGroup group = new ToggleGroup();
+        ascBtn.setToggleGroup(group);
+        descBtn.setToggleGroup(group);
+        ascBtn.setSelected(true);
+
+        Button sortBtn = new Button("Sort");
+        sortBtn.setOnAction(e -> {
+            validateAndSort(colBox, ascBtn, descBtn);
+        });
+
+        grid.add(new Label("Sort by field:"), 0, 0);
+        grid.add(colBox, 1, 0);
+        grid.add(new Label("Order:"), 0, 1);
+        grid.add(ascBtn, 1, 1);
+        grid.add(descBtn, 1, 2);
+
+        root.getChildren().addAll(grid, sortBtn, errorLabel);
+        return root;
+    }
+
+    private void validateAndSort(ChoiceBox<String> colBox, RadioButton ascBtn, RadioButton descBtn) {
+        try {
+            String colName = colBox.getValue();
+            InputValidator.validateRequired(colName, "Column");
+            if (!ascBtn.isSelected() && !descBtn.isSelected()) {
+                throw new ValidationException("Please choose Ascending or Descending.");
+            }
+            String dir = "ascd";
+            if (descBtn.isSelected()) {
+                dir = "dscd";
+            }
+            KeyValue[] data = new KeyValue[1];
+            data[0] = new KeyValue(colName, dir);
+
+            
+            ArrayList<ArrayList<String>> rows = db.sortRecords(data);
+
+            if (db.getLastErrorMessage() != null) {
+                errorLabel.setText(
+                    "Sorting failed. Check the database connection and try again."
+                );
+                return;
+            }
+
+            if (rows.isEmpty()) {
+                mainApp.displayRows(
+                    rows,
+                    "There are no records to sort."
+                );
+            } else {
+                String direction = descBtn.isSelected()
+                        ? "descending"
+                        : "ascending";
+
+                mainApp.displayRows(
+                    rows,
+                    "Sorted by " + colName + " (" + direction + ")."
+                );
+            }
+
+            stage.close();
+
+
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+        }
     }
 }
