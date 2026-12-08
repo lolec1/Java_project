@@ -156,10 +156,25 @@ public class Main extends Application {
         refreshAllRecords("Loaded records.");
     }
 
+
     public void refreshAllRecords(String msg) {
         ArrayList<ArrayList<String>> rows = db.getAllRecords();
+
+        if (db.getLastErrorMessage() != null) {
+            tableGrid.getChildren().clear();
+            tableGrid.getColumnConstraints().clear();
+
+            messageLabel.setText(
+                "Could not load records. Check the database connection."
+            );
+
+            countLabel.setText("Unavailable");
+            return;
+        }
+
         displayRows(rows, msg);
     }
+
 
     // Draws headers, data rows, and striped filler rows inside the table grid
     public void displayRows(ArrayList<ArrayList<String>> rows, String msg) {
@@ -168,10 +183,15 @@ public class Main extends Application {
 
         ArrayList<String> colNames = db.getColumnNames();
         ArrayList<String> colTypes = db.getColumnTypes();
+
+        // No table is selected or loaded.
         if (colNames.size() == 0) {
+            messageLabel.setText("No table is selected.");
+            countLabel.setText("0 records");
             return;
         }
 
+        // Create column headers.
         for (int c = 0; c < colNames.size(); c++) {
             ColumnConstraints cc = new ColumnConstraints();
             cc.setPercentWidth(100.0 / colNames.size());
@@ -181,43 +201,93 @@ public class Main extends Application {
             Label header = new Label(colNames.get(c));
             header.setAlignment(Pos.CENTER);
             header.setMaxWidth(Double.MAX_VALUE);
-            header.setStyle("-fx-background-color: linear-gradient(to bottom, #f4f4f4, #dcdcdc); -fx-border-color: #b8b8b8; -fx-border-width: 0 1 1 0; -fx-padding: 5 8 5 8; -fx-font-weight: bold;");
+            header.setStyle(
+                "-fx-background-color: linear-gradient(to bottom, #f4f4f4, #dcdcdc);"
+                + "-fx-border-color: #b8b8b8;"
+                + "-fx-border-width: 0 1 1 0;"
+                + "-fx-padding: 5 8 5 8;"
+                + "-fx-font-weight: bold;"
+            );
+
             tableGrid.add(header, c, 0);
         }
 
-        int totalRows = rows.size();
-        if (totalRows < 14) {
-            totalRows = 14;
+        int recordCount = (rows == null) ? 0 : rows.size();
+
+        // Handle an empty result.
+        if (recordCount == 0) {
+            Label emptyState = new Label("No records found.");
+            emptyState.setAlignment(Pos.CENTER);
+            emptyState.setMaxWidth(Double.MAX_VALUE);
+            emptyState.setMinHeight(48);
+            emptyState.setStyle(
+                "-fx-text-fill: #666666;"
+                + "-fx-font-size: 14px;"
+                + "-fx-font-style: italic;"
+                + "-fx-background-color: #ffffff;"
+                + "-fx-border-color: #dce3ea;"
+                + "-fx-padding: 12;"
+            );
+
+            // Display the message across all table columns.
+            tableGrid.add(emptyState, 0, 1, colNames.size(), 1);
+
+            messageLabel.setText(
+                msg == null || msg.trim().isEmpty()
+                    ? "No records found."
+                    : msg
+            );
+
+            countLabel.setText("0 records");
+            return;
         }
+
+        // Display records and additional empty rows for consistent layout.
+        int totalRows = Math.max(14, recordCount);
 
         for (int r = 0; r < totalRows; r++) {
             String rowBg = (r % 2 == 0) ? "#ffffff" : "#edf4fc";
+
             for (int c = 0; c < colNames.size(); c++) {
                 String val = "";
-                if (r < rows.size()) {
+
+                if (r < recordCount) {
                     val = rows.get(r).get(c);
                 }
+
                 Label cell = new Label(val);
                 String colType = colTypes.get(c);
-                if (InputValidator.isIntType(colType) || InputValidator.isDoubleType(colType)) {
+
+                if (InputValidator.isIntType(colType)
+                        || InputValidator.isDoubleType(colType)) {
                     cell.setAlignment(Pos.CENTER_RIGHT);
                 } else {
                     cell.setAlignment(Pos.CENTER_LEFT);
                 }
+
                 cell.setMaxWidth(Double.MAX_VALUE);
                 cell.setMinHeight(24);
-                cell.setStyle("-fx-background-color: " + rowBg + "; -fx-border-color: #dce3ea; -fx-border-width: 0 1 1 0; -fx-padding: 3 8 3 8;");
+                cell.setStyle(
+                    "-fx-background-color: " + rowBg + ";"
+                    + "-fx-border-color: #dce3ea;"
+                    + "-fx-border-width: 0 1 1 0;"
+                    + "-fx-padding: 3 8 3 8;"
+                );
+
                 tableGrid.add(cell, c, r + 1);
             }
         }
 
-        messageLabel.setText(msg);
-        if (rows.size() == 1) {
+        messageLabel.setText(msg == null ? "" : msg);
+
+        if (recordCount == 1) {
             countLabel.setText("1 record");
         } else {
-            countLabel.setText(rows.size() + " records");
+            countLabel.setText(recordCount + " records");
         }
     }
+
+
 
     public static void main(String[] args) {
         launch(args);
