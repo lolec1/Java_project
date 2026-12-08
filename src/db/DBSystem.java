@@ -12,6 +12,7 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
     private ArrayList<String> columnTypes;
     private ArrayList<String> columnNulls;
     private ArrayList<String> columnExtras;
+    private String lastErrorMessage = null;
 
     public DBSystem() {
         super();
@@ -51,6 +52,10 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
 
     public ArrayList<String> getColumnExtras() {
         return columnExtras;
+    }
+
+    public String getLastErrorMessage() {
+        return lastErrorMessage;
     }
 
     @Override
@@ -159,6 +164,9 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
     @Override
     public ArrayList<ArrayList<String>> getAllRecords() {
         ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+
+        lastErrorMessage = null;
+
         String query = "SELECT * FROM `" + tableName + "`";
         try (
                 Connection con = DriverManager.getConnection(getUrl(), user, password);
@@ -167,7 +175,8 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
             ResultSet rows = st.executeQuery();
             result = readRows(rows);
         } catch (SQLException ex) {
-            ex.printStackTrace();
+                lastErrorMessage = ex.getMessage();
+                ex.printStackTrace();
         }
         return result;
     }
@@ -315,6 +324,9 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
     @Override
     public ArrayList<ArrayList<String>> sortRecords(KeyValue[] data) {
         ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+
+        lastErrorMessage = null;
+
         String dirInput = String.valueOf(data[0].getValue());
         String orderDir = "ASC";
         if (dirInput.equalsIgnoreCase("dscd")) {
@@ -329,7 +341,8 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
             result = readRows(rows);
             logAction("Sorted " + tableName + " by " + data[0].getKey() + " " + orderDir);
         } catch (SQLException ex) {
-            ex.printStackTrace();
+                lastErrorMessage = ex.getMessage();
+                ex.printStackTrace();
         }
         return result;
     }
@@ -338,6 +351,9 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
     @Override
     public ArrayList<ArrayList<String>> searchRecord(KeyValue[] data) {
         ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+
+        lastErrorMessage = null;
+
         String query = "SELECT * FROM `" + tableName + "` WHERE `" + data[0].getKey() + "` = ?";
         try (
                 Connection con = DriverManager.getConnection(getUrl(), user, password);
@@ -348,7 +364,8 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
             result = readRows(rows);
             logAction("Searched " + tableName + " by " + data[0].getKey() + " (" + result.size() + " found)");
         } catch (SQLException ex) {
-            ex.printStackTrace();
+                lastErrorMessage = ex.getMessage();
+                ex.printStackTrace();
         }
         return result;
     }
@@ -357,6 +374,9 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
     @Override
     public ArrayList<ArrayList<String>> searchMultipleRecords(KeyValue[] data) {
         ArrayList<ArrayList<String>> result = new ArrayList<ArrayList<String>>();
+
+        lastErrorMessage = null;
+
         String whereClause = "";
         for (int i = 0; i < data.length; i++) {
             String rawCond = String.valueOf(data[i].getValue());
@@ -380,7 +400,8 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
             result = readRows(rows);
             logAction("Searched " + tableName + " with conditions (" + result.size() + " found)");
         } catch (SQLException ex) {
-            ex.printStackTrace();
+                lastErrorMessage = ex.getMessage();
+                ex.printStackTrace();
         }
         return result;
     }
