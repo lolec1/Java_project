@@ -243,16 +243,10 @@ classDiagram
 
 ---
 
-## 6. Teamwork and Individual Contribution (Suggested Task Log)
-Fill in your actual team member names and Git commit IDs before submission:
-
 | Member | Assigned Package(s) / Component | Key Responsibilities |
-| :--- | :--- | :--- |
-| Member 1 | `db` (`BaseConnection`, `DatabaseOperations`, `DBSystem`) | JDBC connection management, `DESCRIBE`, `activity.log` logging, `addRecord`, `deleteRecord`, `deleteMultipleRecords`, `sortRecords`, `searchRecord`, `searchMultipleRecords` |
-| Member 2 | `model` + `ui.InputValidator` (`KeyValue`, `ValidationException`, `InputValidator`) | Key-value data model, custom exception, input validation & type conversion against SQL column types |
-| Member 3 | `ui` + documentation (`Main`, `PopupWindow` hierarchy, `README.md`) | Main JavaFX striped table view, toolbar/status bars, popup dialogs, UML diagram, testing & documentation |
-
----
+| --- | --- | --- |
+| Yana Semianiuta | `ui` + documentation (`Main`, `PopupWindow` hierarchy, `README.md`) | Frontend architecture: main JavaFX window, striped `TableView`, toolbar & status bars, `PopupWindow` dialog hierarchy (add, delete, search, sort), UI event handling, UML diagram, and UI documentation |
+| Bekzod Shermuxamedov | `db` + `model` + `ui.InputValidator` (`BaseConnection`, `DatabaseOperations`, `DBSystem`, `KeyValue`, `ValidationException`, `InputValidator`) | Backend & frontend validation support: JDBC connection management, `DESCRIBE`, `activity.log` logging, CRUD/search/sort operations (`addRecord`, `deleteRecord`, `deleteMultipleRecords`, `sortRecords`, `searchRecord`, `searchMultipleRecords`), `KeyValue` model & `ValidationException`, plus frontend `InputValidator` SQL type checking, UI-to-DB error handling, and integration testing |
 
 ## 7. Setup and Run Instructions
 
