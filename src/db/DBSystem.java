@@ -183,7 +183,9 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
 
     // Binds already-typed values into PreparedStatement
     private void setParam(PreparedStatement st, int index, Object val) throws SQLException {
-        if (val instanceof Integer) {
+        if (val == null) {
+            st.setNull(index, Types.NULL);
+        } else if (val instanceof Integer) {
             st.setInt(index, (Integer) val);
         } else if (val instanceof Double) {
             st.setDouble(index, (Double) val);
@@ -297,6 +299,187 @@ public class DBSystem extends BaseConnection implements DatabaseOperations {
                 conditions[i].getKey(),
                 valuePart
             );
+        }
+    }
+
+    // Updates a record only when the conditions identify exactly one row.
+    // Returns 1 on success, 0 when no row matches,
+    // -2 when multiple rows match, and -1 on error.
+    @Override
+    public int updateRecord(KeyValue[] conditions, KeyValue[] updates) {
+        lastErrorMessage = null;
+
+        if (conditions == null || conditions.length == 0 ||
+                updates == null || updates.length == 0) {
+            lastErrorMessage = "Conditions and updated values cannot be empty.";
+            return -1;
+        }
+
+        // Make sure all supplied column names belong to the selected table.
+        for (int i = 0; i < conditions.length; i++) {
+            if (conditions[i] == null ||
+                    !columnNames.contains(conditions[i].getKey())) {
+                lastErrorMessage = "Invalid condition column.";
+                return -1;
+            }
+
+            String op = extractOperator(
+                String.valueOf(conditions[i].getValue())
+            );
+
+            if (!op.equals("=") && !op.equals("<") &&
+                    !op.equals(">") && !op.equals("<=") &&
+                    !op.equals(">=") && !op.equals("!=") &&
+                    !op.equals("<>")) {
+                lastErrorMessage = "Invalid comparison operator.";
+                return -1;
+            }
+        }
+
+        for (int i = 0; i < updates.length; i++) {
+            if (updates[i] == null ||
+                    !columnNames.contains(updates[i].getKey())) {
+                lastErrorMessage = "Invalid update column.";
+                return -1;
+            }
+        }
+
+        // Build the WHERE clause.
+        StringBuilder whereClause = new StringBuilder();
+
+        for (int i = 0; i < conditions.length; i++) {
+            if (i > 0) {
+                whereClause.append(" AND ");
+            }
+
+            String rawCondition =
+                String.valueOf(conditions[i].getValue());
+
+            String operator = extractOperator(rawCondition);
+
+            whereClause.append(
+                quoteIdentifier(conditions[i].getKey())
+            );
+            whereClause.append(" ");
+            whereClause.append(operator);
+            whereClause.append(" ?");
+        }
+
+        // Build the SET clause.
+        StringBuilder setClause = new StringBuilder();
+
+        for (int i = 0; i < updates.length; i++) {
+            if (i > 0) {
+                setClause.append(", ");
+            }
+
+            setClause.append(
+                quoteIdentifier(updates[i].getKey())
+            );
+            setClause.append(" = ?");
+        }
+
+        String quotedTable = quoteIdentifier(tableName);
+
+        // Lock and check matching rows before updating.
+        String checkQuery =
+            "SELECT 1 FROM " + quotedTable +
+            " WHERE " + whereClause +
+            " LIMIT 2 FOR UPDATE";
+
+        String updateQuery =
+            "UPDATE " + quotedTable +
+            " SET " + setClause +
+            " WHERE " + whereClause;
+
+        try (Connection con =
+                DriverManager.getConnection(getUrl(), user, password)) {
+
+            con.setAutoCommit(false);
+
+            try {
+                // Count matching rows, stopping once we find two.
+                int matches = 0;
+
+                try (PreparedStatement check =
+                        con.prepareStatement(checkQuery)) {
+
+                    bindUpdateConditions(check, conditions, 1);
+
+                    try (ResultSet rows = check.executeQuery()) {
+                        while (rows.next()) {
+                            matches++;
+
+                            if (matches >= 2) {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (matches == 0) {
+                    con.rollback();
+                    return 0;
+                }
+
+                if (matches > 1) {
+                    con.rollback();
+                    lastErrorMessage =
+                        "More than one record matches. Add more conditions.";
+                    return -2;
+                }
+
+                // Exactly one row matches. Perform the update.
+                try (PreparedStatement update =
+                        con.prepareStatement(updateQuery)) {
+
+                    // First bind the new field values.
+                    for (int i = 0; i < updates.length; i++) {
+                        setParam(
+                            update,
+                            i + 1,
+                            updates[i].getValue()
+                        );
+                    }
+
+                    // Then bind the WHERE conditions.
+                    bindUpdateConditions(
+                        update,
+                        conditions,
+                        updates.length + 1
+                    );
+
+                    int affectedRows = update.executeUpdate();
+
+                    if (affectedRows > 1) {
+                        con.rollback();
+                        lastErrorMessage =
+                            "Update affected more than one record.";
+                        return -1;
+                    }
+                }
+
+                con.commit();
+
+                logAction("Updated one record in " + tableName);
+                return 1;
+
+            } catch (SQLException | RuntimeException ex) {
+                try {
+                    con.rollback();
+                } catch (SQLException rollbackEx) {
+                    ex.addSuppressed(rollbackEx);
+                }
+
+                lastErrorMessage = ex.getMessage();
+                ex.printStackTrace();
+                return -1;
+            }
+
+        } catch (SQLException ex) {
+            lastErrorMessage = ex.getMessage();
+            ex.printStackTrace();
+            return -1;
         }
     }
 
