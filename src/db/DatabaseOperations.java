@@ -12,4 +12,5 @@ public interface DatabaseOperations {
     ArrayList<ArrayList<String>> searchRecord(KeyValue[] data);
     ArrayList<ArrayList<String>> searchMultipleRecords(KeyValue[] data);
     ArrayList<ArrayList<String>> getAllRecords();
+    int updateRecord(KeyValue[] conditions,KeyValue[] updates);
 }
