@@ -16,6 +16,7 @@ import javafx.stage.Stage;
 import model.KeyValue;
 import model.ValidationException;
 import java.util.ArrayList;
+import javafx.scene.control.Alert;
 
 // Base class for all popup dialog windows
 public abstract class PopupWindow {
@@ -45,6 +46,15 @@ public abstract class PopupWindow {
         Scene scene = new Scene(root, width, height);
         stage.setScene(scene);
         stage.show();
+    }
+
+
+    protected void showInfo(String header, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Database Editor");
+        alert.setHeaderText(header);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 }
 
@@ -348,16 +358,36 @@ class DeleteSingleWindow extends SingleFieldWindow {
         super(mainApp, db, "Delete Record", "Delete");
     }
 
+
     @Override
     protected void executeAction(KeyValue[] data) {
         int deleted = db.deleteRecord(data);
-        if (deleted >= 0) {
-            mainApp.refreshAllRecords("Deleted records: " + deleted + ".");
-            stage.close();
+
+        if (deleted > 0) {
+            mainApp.refreshAllRecords(
+                "Successfully deleted " + deleted + " record(s)."
+            );
+
+        } else if (deleted == 0) {
+            mainApp.refreshAllRecords(
+                "No matching record found. Nothing was deleted."
+            );
+
+            showInfo(
+                "No records deleted",
+                "No record matched the specified condition."
+            );
+
         } else {
-            errorLabel.setText("Database error while deleting.");
+            errorLabel.setText(
+                "Database error while deleting records."
+            );
+            return;
         }
+
+        stage.close();
     }
+
 }
 
 // Window for searching records by one field
@@ -366,12 +396,36 @@ class SearchSingleWindow extends SingleFieldWindow {
         super(mainApp, db, "Search Record", "Search");
     }
 
+
     @Override
     protected void executeAction(KeyValue[] data) {
         ArrayList<ArrayList<String>> rows = db.searchRecord(data);
-        mainApp.displayRows(rows, "Search complete.");
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(rows, "No matching records found.");
+
+            showInfo(
+                "No records found",
+                "No record matched " + data[0].getKey()
+                    + " = " + data[0].getValue() + "."
+            );
+        } else {
+            mainApp.displayRows(
+                rows,
+                "Found " + rows.size() + " matching records."
+            );
+        }
+
         stage.close();
     }
+
 }
 
 // Abstract base window for multi-condition delete and search
@@ -470,13 +524,32 @@ class DeleteMultipleWindow extends ConditionWindow {
     @Override
     protected void executeAction(KeyValue[] data) {
         int deleted = db.deleteMultipleRecords(data);
-        if (deleted >= 0) {
-            mainApp.refreshAllRecords("Deleted records: " + deleted + ".");
-            stage.close();
+
+        if (deleted > 0) {
+            mainApp.refreshAllRecords(
+                "Successfully deleted " + deleted + " record(s)."
+            );
+
+        } else if (deleted == 0) {
+            mainApp.refreshAllRecords(
+                "No records matched the conditions. Nothing was deleted."
+            );
+
+            showInfo(
+                "No records deleted",
+                "No records matched all the selected conditions."
+            );
+
         } else {
-            errorLabel.setText("Database error while deleting records.");
+            errorLabel.setText(
+                "Database error while deleting records."
+            );
+            return;
         }
+
+        stage.close();
     }
+
 }
 
 // Window for searching records using multiple conditions
@@ -485,12 +558,39 @@ class SearchMultipleWindow extends ConditionWindow {
         super(mainApp, db, "Search by Conditions", "Enter conditions for one or more fields (e.g. >100, <18) or choose operator:", "Search Matching");
     }
 
+
     @Override
     protected void executeAction(KeyValue[] data) {
-        ArrayList<ArrayList<String>> rows = db.searchMultipleRecords(data);
-        mainApp.displayRows(rows, "Search complete.");
+        ArrayList<ArrayList<String>> rows =
+                db.searchMultipleRecords(data);
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(
+                rows,
+                "No records matched the selected conditions."
+            );
+
+            showInfo(
+                "No records found",
+                "No records matched all the selected conditions."
+            );
+        } else {
+            mainApp.displayRows(
+                rows,
+                "Found " + rows.size() + " matching records."
+            );
+        }
+
         stage.close();
     }
+
 }
 
 // Window for sorting records by one column
@@ -552,11 +652,281 @@ class SortWindow extends PopupWindow {
             }
             KeyValue[] data = new KeyValue[1];
             data[0] = new KeyValue(colName, dir);
+
+            
             ArrayList<ArrayList<String>> rows = db.sortRecords(data);
-            mainApp.displayRows(rows, "Sorted by " + colName + " (" + dir + ").");
+
+            if (db.getLastErrorMessage() != null) {
+                errorLabel.setText(
+                    "Sorting failed. Check the database connection and try again."
+                );
+                return;
+            }
+
+            if (rows.isEmpty()) {
+                mainApp.displayRows(
+                    rows,
+                    "There are no records to sort."
+                );
+            } else {
+                String direction = descBtn.isSelected()
+                        ? "descending"
+                        : "ascending";
+
+                mainApp.displayRows(
+                    rows,
+                    "Sorted by " + colName + " (" + direction + ")."
+                );
+            }
+
             stage.close();
+
+
         } catch (ValidationException ex) {
             errorLabel.setText(ex.getMessage());
+        }
+    }
+}
+
+// Finds exactly one record before opening the edit form.
+class UpdateRecordWindow extends ConditionWindow {
+
+    public UpdateRecordWindow(Main mainApp, DBSystem db) {
+        super(
+            mainApp,
+            db,
+            "Edit Record",
+            "Enter conditions to find the record you want to edit.",
+            "Find Record"
+        );
+    }
+
+    @Override
+    protected void executeAction(KeyValue[] data) {
+
+        ArrayList<ArrayList<String>> rows =
+            db.searchMultipleRecords(data);
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(
+                rows,
+                "No matching record found."
+            );
+
+            showInfo(
+                "Record not found",
+                "No record matches the selected conditions."
+            );
+
+            stage.close();
+            return;
+        }
+
+        if (rows.size() > 1) {
+            mainApp.displayRows(
+                rows,
+                "Several records match. Add more conditions to identify one."
+            );
+
+            errorLabel.setText(
+                "More than one record matches. Please make the conditions more specific."
+            );
+            return;
+        }
+
+        // Exactly one record was found.
+        UpdateValuesWindow editWindow =
+            new UpdateValuesWindow(mainApp, db, data, rows.get(0));
+
+        editWindow.open();
+        stage.close();
+    }
+}
+
+// Form for changing values of one selected record.
+class UpdateValuesWindow extends PopupWindow {
+
+    private KeyValue[] conditions;
+    private ArrayList<String> currentRow;
+
+    private ArrayList<TextField> valueFields =
+        new ArrayList<TextField>();
+
+    private ArrayList<Integer> columnIndexes =
+        new ArrayList<Integer>();
+
+    public UpdateValuesWindow(
+            Main mainApp,
+            DBSystem db,
+            KeyValue[] conditions,
+            ArrayList<String> currentRow) {
+
+        super(mainApp, db, "Edit Record Values", 520, 440);
+
+        this.conditions = conditions;
+        this.currentRow = currentRow;
+    }
+
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
+
+        Label infoLabel = new Label(
+            "Edit the fields you want to change. Leave other values unchanged."
+        );
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<String> colExtras = db.getColumnExtras();
+
+        for (int i = 0; i < colNames.size(); i++) {
+
+            // Auto-increment columns are managed by MySQL.
+            if (colExtras.get(i).toLowerCase().contains("auto_increment")) {
+                continue;
+            }
+
+            Label label = new Label(
+                colNames.get(i) + " (" + colTypes.get(i) + "):"
+            );
+
+            TextField field = new TextField(currentRow.get(i));
+
+            valueFields.add(field);
+            columnIndexes.add(i);
+
+            grid.add(label, 0, valueFields.size() - 1);
+            grid.add(field, 1, valueFields.size() - 1);
+        }
+
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setFitToWidth(true);
+        scroll.setPrefHeight(290);
+
+        Button updateButton = new Button("Save Changes");
+
+        updateButton.setOnAction(e -> {
+            validateAndUpdate();
+        });
+
+        root.getChildren().addAll(
+            infoLabel,
+            scroll,
+            updateButton,
+            errorLabel
+        );
+
+        return root;
+    }
+
+    private void validateAndUpdate() {
+
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<String> colNulls = db.getColumnNulls();
+
+        ArrayList<KeyValue> pairs = new ArrayList<KeyValue>();
+
+        try {
+            for (int i = 0; i < valueFields.size(); i++) {
+
+                int columnIndex = columnIndexes.get(i);
+
+                String colName = colNames.get(columnIndex);
+                String colType = colTypes.get(columnIndex);
+                String colNull = colNulls.get(columnIndex);
+
+                String newText = valueFields.get(i).getText();
+                String oldText = currentRow.get(columnIndex);
+
+                // Unchanged values are not included in the UPDATE.
+                if (newText.equals(oldText)) {
+                    continue;
+                }
+
+                // An empty changed field means SQL NULL,
+                // but only when the database column allows NULL.
+                if (newText.trim().isEmpty()) {
+
+                    if (colNull.equalsIgnoreCase("YES")) {
+                        pairs.add(new KeyValue(colName, null));
+                        continue;
+                    }
+
+                    throw new ValidationException(
+                        "Field '" + colName + "' cannot be empty."
+                    );
+                }
+
+                Object typedValue =
+                    InputValidator.validateAndConvert(
+                        newText,
+                        colName,
+                        colType
+                    );
+
+                pairs.add(new KeyValue(colName, typedValue));
+            }
+
+            if (pairs.isEmpty()) {
+                throw new ValidationException(
+                    "No changes were made."
+                );
+            }
+
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+            return;
+        }
+
+        KeyValue[] updates = new KeyValue[pairs.size()];
+
+        for (int i = 0; i < pairs.size(); i++) {
+            updates[i] = pairs.get(i);
+        }
+
+        int result = db.updateRecord(conditions, updates);
+
+        if (result == 1) {
+
+            mainApp.refreshAllRecords("Record updated successfully.");
+
+            stage.close();
+
+            showInfo(
+                "Update successful",
+                "The record was updated successfully."
+            );
+
+        } else if (result == 0) {
+
+            errorLabel.setText(
+                "The record no longer matches the selected conditions."
+            );
+
+        } else if (result == -2) {
+
+            errorLabel.setText(
+                "More than one record now matches. No changes were made."
+            );
+
+        } else {
+
+            errorLabel.setText(
+                "Update failed: " + db.getLastErrorMessage()
+            );
         }
     }
 }
