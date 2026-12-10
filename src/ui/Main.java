@@ -44,6 +44,7 @@ public class Main extends Application {
         Button openDbBtn = makeButton("\u25A3", "#3b6ea5", "Open Database");
         Button showAllBtn = makeButton("\u21BB", "#2c6db8", "Show All");
         Button addBtn = makeButton("+", "#2e8b57", "Add Record");
+        Button editBtn = makeButton("\u270E", "#8a6d3b", "Edit Record");
         Button deleteOneBtn = makeButton("\u2716", "#cc3333", "Delete (1 Field)");
         Button deleteManyBtn = makeButton("\u2716\u2716", "#b22222", "Delete (Conditions)");
         Button sortBtn = makeButton("\u21C5", "#3b6ea5", "Sort");
@@ -54,7 +55,16 @@ public class Main extends Application {
         row1.getChildren().addAll(openDbBtn);
 
         HBox row2 = new HBox(6);
-        row2.getChildren().addAll(showAllBtn, addBtn, deleteOneBtn, deleteManyBtn, sortBtn, searchOneBtn, searchManyBtn);
+        row2.getChildren().addAll(
+            showAllBtn,
+            addBtn,
+            editBtn,
+            deleteOneBtn,
+            deleteManyBtn,
+            sortBtn,
+            searchOneBtn,
+            searchManyBtn
+        );
 
         tableGrid = new GridPane();
         ScrollPane scrollPane = new ScrollPane(tableGrid);
@@ -91,6 +101,10 @@ public class Main extends Application {
             openPopup(new AddRecordWindow(this, db), true);
         });
 
+        editBtn.setOnAction(e -> {
+            openPopup(new UpdateRecordWindow(this, db), true);
+        });
+
         deleteOneBtn.setOnAction(e -> {
             openPopup(new DeleteSingleWindow(this, db), true);
         });
@@ -121,7 +135,7 @@ public class Main extends Application {
             messageLabel.setText("Not connected. Click 'Open Database' to connect.");
         }
 
-        Scene scene = new Scene(root, 860, 560);
+        Scene scene = new Scene(root, 1000, 560);
         primaryStage.setScene(scene);
         primaryStage.setTitle("Database Editor");
         primaryStage.show();
