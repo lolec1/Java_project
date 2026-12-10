@@ -1,13 +1,13 @@
 # MySQL Database Editor (`team_project`)
 
-## 1. Problem Definition and Project Scope
+## Problem Definition and Project Scope
 Working with relational databases through a raw SQL command line can be slow and error-prone for everyday tasks such as adding records, filtering rows by multiple conditions, or sorting columns. This project is a desktop JavaFX MySQL Database Editor that lets a user connect to any MySQL server, browse databases and tables, inspect table records visually, and perform structured insert, delete, search, and sort operations without writing SQL manually.
 
 All database operations accept `KeyValue[]` arrays (`model.KeyValue`), while input validation and type conversion happen in the UI layer (`ui.InputValidator`) before calling `db.DBSystem`.
 
 ---
 
-## 2. Implemented Features
+## Implemented Features
 - **Database Connection & Browser (`ConnectWindow`)**: Connect using IP, port, username, password, database name, and table name. Includes `Load Databases` (`SHOW DATABASES`) and `Load Tables` (`SHOW TABLES`) selectors, defaulting to the `BMI_DB.students` schema from Lab 11.
 - **Dynamic Table Display (`Main`)**: Reads table metadata via `DESCRIBE` and renders full-width striped rows and headers dynamically in a scrollable `GridPane`, with numeric columns right-aligned and text columns left-aligned.
 - **Activity Logging (`BaseConnection.logAction`)**: Automatically records connection and record operations with timestamps into `activity.log` using `java.io` (`FileWriter`, `PrintWriter`) and `java.util.Date`.
@@ -20,7 +20,7 @@ All database operations accept `KeyValue[]` arrays (`model.KeyValue`), while inp
 
 ---
 
-## 3. Object-Oriented Design and Design Patterns
+## Object-Oriented Design and Design Patterns
 - **Encapsulation**: `KeyValue`, `BaseConnection`, `DBSystem`, and `PopupWindow` keep fields `private` or `protected` and expose controlled getters/setters.
 - **Abstraction & Inheritance**:
   - `db.BaseConnection` is an `abstract` base class holding connection properties, shared `activity.log` file logging, and declaring abstract `getUrl()` and `loadStructure()`. `db.DBSystem` extends `BaseConnection`.
@@ -36,7 +36,7 @@ All database operations accept `KeyValue[]` arrays (`model.KeyValue`), while inp
 
 ---
 
-## 4. UML Class Diagram
+## UML Class Diagram
 
 ```mermaid
 classDiagram
@@ -235,7 +235,7 @@ classDiagram
 
 ---
 
-## 5. Java Packages and APIs Used
+## Java Packages and APIs Used
 - `java.sql` (`Connection`, `DriverManager`, `PreparedStatement`, `ResultSet`, `SQLException`): Parameterized MySQL queries and schema inspection (`SHOW DATABASES`, `SHOW TABLES`, `DESCRIBE`).
 - `javafx.application`, `javafx.geometry`, `javafx.scene`, `javafx.stage` (`Application`, `Stage`, `Scene`, `VBox`, `HBox`, `GridPane`, `ColumnConstraints`, `ScrollPane`, `Label`, `TextField`, `ChoiceBox`, `RadioButton`, `ToggleGroup`, `Button`): Desktop GUI and popup windows.
 - `java.io` (`FileWriter`, `PrintWriter`, `IOException`): Writing timestamped database events to `activity.log`.
@@ -243,18 +243,8 @@ classDiagram
 
 ---
 
-## 6. Teamwork and Individual Contribution (Suggested Task Log)
-Fill in your actual team member names and Git commit IDs before submission:
 
-| Member | Assigned Package(s) / Component | Key Responsibilities |
-| :--- | :--- | :--- |
-| Member 1 | `db` (`BaseConnection`, `DatabaseOperations`, `DBSystem`) | JDBC connection management, `DESCRIBE`, `activity.log` logging, `addRecord`, `deleteRecord`, `deleteMultipleRecords`, `sortRecords`, `searchRecord`, `searchMultipleRecords` |
-| Member 2 | `model` + `ui.InputValidator` (`KeyValue`, `ValidationException`, `InputValidator`) | Key-value data model, custom exception, input validation & type conversion against SQL column types |
-| Member 3 | `ui` + documentation (`Main`, `PopupWindow` hierarchy, `README.md`) | Main JavaFX striped table view, toolbar/status bars, popup dialogs, UML diagram, testing & documentation |
-
----
-
-## 7. Setup and Run Instructions
+## Setup and Run Instructions
 
 ### Prerequisites
 - **JDK**: Java 26 (`C:\Program Files\Java\jdk-26.0.2.1`)
@@ -294,7 +284,7 @@ Run:
 
 ---
 
-## 8. Short User Guide
+## Short User Guide
 1. **Connect**: On startup, the app tries to open `BMI_DB.students` automatically. Click **Open Database** to switch IP/port/user/database/table or browse via **Load Databases** and **Load Tables**.
 2. **Add Record**: Click **Add Record**, fill in the fields (matching column types), and click **Add record**.
 3. **Delete**:
