@@ -687,3 +687,246 @@ class SortWindow extends PopupWindow {
         }
     }
 }
+
+// Finds exactly one record before opening the edit form.
+class UpdateRecordWindow extends ConditionWindow {
+
+    public UpdateRecordWindow(Main mainApp, DBSystem db) {
+        super(
+            mainApp,
+            db,
+            "Edit Record",
+            "Enter conditions to find the record you want to edit.",
+            "Find Record"
+        );
+    }
+
+    @Override
+    protected void executeAction(KeyValue[] data) {
+
+        ArrayList<ArrayList<String>> rows =
+            db.searchMultipleRecords(data);
+
+        if (db.getLastErrorMessage() != null) {
+            errorLabel.setText(
+                "Search failed: " + db.getLastErrorMessage()
+            );
+            return;
+        }
+
+        if (rows.isEmpty()) {
+            mainApp.displayRows(
+                rows,
+                "No matching record found."
+            );
+
+            showInfo(
+                "Record not found",
+                "No record matches the selected conditions."
+            );
+
+            stage.close();
+            return;
+        }
+
+        if (rows.size() > 1) {
+            mainApp.displayRows(
+                rows,
+                "Several records match. Add more conditions to identify one."
+            );
+
+            errorLabel.setText(
+                "More than one record matches. Please make the conditions more specific."
+            );
+            return;
+        }
+
+        // Exactly one record was found.
+        UpdateValuesWindow editWindow =
+            new UpdateValuesWindow(mainApp, db, data, rows.get(0));
+
+        editWindow.open();
+        stage.close();
+    }
+}
+
+// Form for changing values of one selected record.
+class UpdateValuesWindow extends PopupWindow {
+
+    private KeyValue[] conditions;
+    private ArrayList<String> currentRow;
+
+    private ArrayList<TextField> valueFields =
+        new ArrayList<TextField>();
+
+    private ArrayList<Integer> columnIndexes =
+        new ArrayList<Integer>();
+
+    public UpdateValuesWindow(
+            Main mainApp,
+            DBSystem db,
+            KeyValue[] conditions,
+            ArrayList<String> currentRow) {
+
+        super(mainApp, db, "Edit Record Values", 520, 440);
+
+        this.conditions = conditions;
+        this.currentRow = currentRow;
+    }
+
+    @Override
+    protected VBox buildContent() {
+        VBox root = new VBox(10);
+        root.setPadding(new Insets(10));
+
+        Label infoLabel = new Label(
+            "Edit the fields you want to change. Leave other values unchanged."
+        );
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<String> colExtras = db.getColumnExtras();
+
+        for (int i = 0; i < colNames.size(); i++) {
+
+            // Auto-increment columns are managed by MySQL.
+            if (colExtras.get(i).toLowerCase().contains("auto_increment")) {
+                continue;
+            }
+
+            Label label = new Label(
+                colNames.get(i) + " (" + colTypes.get(i) + "):"
+            );
+
+            TextField field = new TextField(currentRow.get(i));
+
+            valueFields.add(field);
+            columnIndexes.add(i);
+
+            grid.add(label, 0, valueFields.size() - 1);
+            grid.add(field, 1, valueFields.size() - 1);
+        }
+
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setFitToWidth(true);
+        scroll.setPrefHeight(290);
+
+        Button updateButton = new Button("Save Changes");
+
+        updateButton.setOnAction(e -> {
+            validateAndUpdate();
+        });
+
+        root.getChildren().addAll(
+            infoLabel,
+            scroll,
+            updateButton,
+            errorLabel
+        );
+
+        return root;
+    }
+
+    private void validateAndUpdate() {
+
+        ArrayList<String> colNames = db.getColumnNames();
+        ArrayList<String> colTypes = db.getColumnTypes();
+        ArrayList<String> colNulls = db.getColumnNulls();
+
+        ArrayList<KeyValue> pairs = new ArrayList<KeyValue>();
+
+        try {
+            for (int i = 0; i < valueFields.size(); i++) {
+
+                int columnIndex = columnIndexes.get(i);
+
+                String colName = colNames.get(columnIndex);
+                String colType = colTypes.get(columnIndex);
+                String colNull = colNulls.get(columnIndex);
+
+                String newText = valueFields.get(i).getText();
+                String oldText = currentRow.get(columnIndex);
+
+                // Unchanged values are not included in the UPDATE.
+                if (newText.equals(oldText)) {
+                    continue;
+                }
+
+                // An empty changed field means SQL NULL,
+                // but only when the database column allows NULL.
+                if (newText.trim().isEmpty()) {
+
+                    if (colNull.equalsIgnoreCase("YES")) {
+                        pairs.add(new KeyValue(colName, null));
+                        continue;
+                    }
+
+                    throw new ValidationException(
+                        "Field '" + colName + "' cannot be empty."
+                    );
+                }
+
+                Object typedValue =
+                    InputValidator.validateAndConvert(
+                        newText,
+                        colName,
+                        colType
+                    );
+
+                pairs.add(new KeyValue(colName, typedValue));
+            }
+
+            if (pairs.isEmpty()) {
+                throw new ValidationException(
+                    "No changes were made."
+                );
+            }
+
+        } catch (ValidationException ex) {
+            errorLabel.setText(ex.getMessage());
+            return;
+        }
+
+        KeyValue[] updates = new KeyValue[pairs.size()];
+
+        for (int i = 0; i < pairs.size(); i++) {
+            updates[i] = pairs.get(i);
+        }
+
+        int result = db.updateRecord(conditions, updates);
+
+        if (result == 1) {
+
+            mainApp.refreshAllRecords("Record updated successfully.");
+
+            stage.close();
+
+            showInfo(
+                "Update successful",
+                "The record was updated successfully."
+            );
+
+        } else if (result == 0) {
+
+            errorLabel.setText(
+                "The record no longer matches the selected conditions."
+            );
+
+        } else if (result == -2) {
+
+            errorLabel.setText(
+                "More than one record now matches. No changes were made."
+            );
+
+        } else {
+
+            errorLabel.setText(
+                "Update failed: " + db.getLastErrorMessage()
+            );
+        }
+    }
+}
